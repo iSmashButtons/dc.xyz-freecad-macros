@@ -1,0 +1,177 @@
+"""
+FreeCAD File Browser Macro
+=====
+This macro creates a floating file browser window for viewing *.FCStd files as
+thumbnails. Set a default path to start in by changing the DEFAULT_DIR variable
+in the configuration section below. From there, you can navigate to
+subdirectories, and go back up to previous directories using the "up" button at
+the top of the window. Double-click a file to open it.
+
+The macro operates with a toggle behavior. Once the browser window is
+open, you can close it by running the macro again, or by clicking the X. This
+allows for convenient on/off toggling of the file browser via a keyboard
+shortcut.
+
+For this macro to work properly, you must ensure "Save thumbnail into project
+file when saving document" option is enabled. It is located in Preferences >
+Document > Storage.
+"""
+
+import os
+import zipfile
+import tempfile
+from PySide2 import QtCore, QtGui, QtWidgets
+import FreeCAD as App
+import FreeCADGui as Gui
+
+# ==========
+# METADATA
+# ==========
+__Name__ = 'FreeCAD File Browser'
+__Comment__ = 'Browse thumbnails of FCStd files on your system.'
+__Author__ = 'Dennis Chaves'
+__Date__ = '11/14/2025'
+__Version__ = '1'
+__License__ = 'MIT'
+__Web__ = 'https://dennischaves.xyz/freecad-macros/'
+__Wiki__ = ''
+__Icon__ = ''
+__Xpm__ = ''
+__Help__ = ''
+__Status__ = ''
+__Requires__ = ''
+__Communication__ = 'dennis@dennischaves.xyz'
+__Files__ = ''
+
+# ==========
+# CONFIG
+# ==========
+DEFAULT_DIR = r"C:\Users\ChavesD\OneDrive - AW Chesterton\FreeCAD Projects"
+WINDOW_WIDTH = 800
+WINDOW_HEIGHT = 600
+
+class FileBrowserWidget(QtWidgets.QWidget):
+    def __init__(self, parent=None):
+        super(FileBrowserWidget, self).__init__(parent)
+        # Set the starting directory to the specified path
+        self.current_dir = DEFAULT_DIR
+        # Main vertical layout for the widget
+        self.layout = QtWidgets.QVBoxLayout(self)
+        
+        # Navigation bar layout
+        self.nav_layout = QtWidgets.QHBoxLayout()
+        # "Up" button to navigate to parent directory
+        self.up_button = QtWidgets.QPushButton("Up")
+        self.up_button.clicked.connect(self.go_up)
+        # Label showing the current path
+        self.path_label = QtWidgets.QLabel(self.current_dir)
+        self.nav_layout.addWidget(self.up_button)
+        self.nav_layout.addWidget(self.path_label)
+        self.layout.addLayout(self.nav_layout)
+        
+        # List view to display files and folders in icon mode
+        self.list_view = QtWidgets.QListView()
+        self.list_view.setViewMode(QtWidgets.QListView.IconMode)
+        self.list_view.setIconSize(QtCore.QSize(128, 128))
+        self.list_view.setResizeMode(QtWidgets.QListView.Adjust)
+        self.list_view.setSpacing(10)
+        self.list_view.doubleClicked.connect(self.item_double_clicked)
+        self.layout.addWidget(self.list_view)
+        
+        # Initial update of the file list
+        self.update_file_list()
+
+    def update_file_list(self):
+        # Create a new model for the list view
+        model = QtGui.QStandardItemModel()
+        self.list_view.setModel(model)
+        
+        # Get the application style for standard icons (cross-platform)
+        style = QtWidgets.QApplication.style()
+        
+        # Add directories first, with standard folder icons
+        for entry in os.scandir(self.current_dir):
+            if entry.is_dir():
+                item = QtGui.QStandardItem(entry.name)
+                item.setData(entry.path, QtCore.Qt.UserRole)  # Store full path
+                item.setData("dir", QtCore.Qt.UserRole + 1)  # Type: dir
+                # Set standard folder icon as visual indicator (works on Windows)
+                item.setIcon(style.standardIcon(QtWidgets.QStyle.SP_DirIcon))
+                model.appendRow(item)
+        
+        # Add .FCStd files with thumbnails if available
+        for entry in os.scandir(self.current_dir):
+            if entry.is_file() and entry.name.lower().endswith('.fcstd'):
+                thumbnail = self.extract_thumbnail(entry.path)
+                item = QtGui.QStandardItem(entry.name)
+                item.setData(entry.path, QtCore.Qt.UserRole)  # Store full path
+                item.setData("file", QtCore.Qt.UserRole + 1)  # Type: file
+                if thumbnail:
+                    item.setIcon(QtGui.QIcon(QtGui.QPixmap.fromImage(thumbnail)))
+                else:
+                    # Standard file icon if no thumbnail
+                    item.setIcon(style.standardIcon(QtWidgets.QStyle.SP_FileIcon))
+                model.appendRow(item)
+        
+        # Update the path label
+        self.path_label.setText(self.current_dir)
+
+    def extract_thumbnail(self, fcstd_path):
+        # Attempt to extract thumbnail from .FCStd zip file
+        try:
+            with zipfile.ZipFile(fcstd_path, 'r') as zip_ref:
+                if 'thumbnails/Thumbnail.png' in zip_ref.namelist():
+                    with tempfile.TemporaryDirectory() as tmpdirname:
+                        zip_ref.extract('thumbnails/Thumbnail.png', tmpdirname)
+                        img_path = os.path.join(tmpdirname, 'thumbnails/Thumbnail.png')
+                        image = QtGui.QImage(img_path)
+                        return image
+        except Exception as e:
+            print(f"Error extracting thumbnail: {e}")
+        return None
+
+    def go_up(self):
+        # Navigate to parent directory if possible
+        parent_dir = os.path.dirname(self.current_dir)
+        if parent_dir != self.current_dir:
+            self.current_dir = parent_dir
+            self.update_file_list()
+
+    def item_double_clicked(self, index):
+        # Handle double-click: navigate into dir or open file
+        item = self.list_view.model().itemFromIndex(index)
+        path = item.data(QtCore.Qt.UserRole)
+        item_type = item.data(QtCore.Qt.UserRole + 1)
+        if item_type == "dir":
+            self.current_dir = path
+            self.update_file_list()
+        elif item_type == "file":
+            App.openDocument(path)
+
+# Toggle the file browser window
+mw = Gui.getMainWindow()
+browser = mw.findChild(QtWidgets.QDialog, "FileBrowserDialog")
+if browser:
+    # If window exists, toggle its visibility
+    browser.setVisible(not browser.isVisible())
+else:
+    # If window doesn't exist, create the dialog and widget
+    browser = QtWidgets.QDialog(mw)  # Parent to main window for proper management
+    browser.setObjectName("FileBrowserDialog")  # Unique name for identification
+    browser.setWindowTitle("File Browser")
+    
+    widget = FileBrowserWidget(browser)
+    layout = QtWidgets.QVBoxLayout(browser)
+    layout.addWidget(widget)
+    
+    # Set size
+    browser.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
+    
+    # Center the window relative to the main FreeCAD window
+    qr = browser.frameGeometry()
+    cp = mw.geometry().center()
+    qr.moveCenter(cp)
+    browser.move(qr.topLeft())
+    
+    # Show as non-modal floating window
+    browser.show()

@@ -1,0 +1,52 @@
+# ==========
+# METADATA
+# ==========
+__Name__ = 'Console Toggle'
+__Comment__ = "Show or hide the Python console and report view."
+__Author__ = 'Dennis Chaves'
+__Date__ = '11/14/2025'
+__Version__ = '1'
+__License__ = 'MIT'
+__Web__ = 'https://dennischaves.xyz/freecad-macros/'
+__Wiki__ = ''
+__Icon__ = ''
+__Xpm__ = ''
+__Help__ = ''
+__Status__ = ''
+__Requires__ = ''
+__Communication__ = 'dennis@dennischaves.xyz'
+__Files__ = ''
+
+from PySide import QtGui
+
+mw=Gui.getMainWindow()
+
+panelConsole = mw.findChild(QtGui.QDockWidget, 'Python console')
+if not panelConsole:
+    panelConsole = mw.findChild(QtGui.QDockWidget, 'Python Console')
+
+panelReport = mw.findChild(QtGui.QDockWidget, 'Report view')
+if not panelReport:
+    panelReport = mw.findChild(QtGui.QDockWidget, 'Report View')
+
+if panelReport.isVisible() or panelConsole.isVisible():
+    panelReport.hide()
+    panelConsole.hide()
+else:
+    panelReport.show()
+    panelConsole.show()
+
+
+objs = FreeCADGui.Selection.getSelection()
+
+if objs:
+    cmd  = f'''objs = FreeCADGui.Selection.getSelection()
+print("{len(objs)} objects (objs) sent to console:")
+i=0
+for obj in objs:
+    print("   ", f"objs[{{i}}]", "   ",obj.Name, "   ", obj.TypeId, sep="")
+    i += 1
+print()
+print("List of objects is available by variable: objs")
+print("Last object is available by variable: obj", "\\n")'''
+    Gui.doCommandGui(cmd)
